@@ -5,6 +5,7 @@ os.environ["AV_LOG_FORCE_NOCOLOR"] = "1"
 os.environ["FFREPORT"] = "level=16"
 
 import sys
+from html import escape
 from datetime import datetime, timedelta
 from lunar_python import Solar
 from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, 
@@ -79,9 +80,24 @@ class ChantVideoPlayer(QWidget):
         super().__init__()
         self.playlist = []
         self.current_index = 0
+        self.info_base_text = ""
+        self.info_tip_text = ""
+        self.info_extra_text = ""
         self.init_ui()
         self.init_player()
         self.auto_load_schedule()
+
+    def update_info_label(self):
+        html = escape(self.info_base_text)
+        if self.info_tip_text:
+            html += (
+                ' | <span style="background-color:#FFF3CD; color:#7A5A00; '
+                'font-size:16px; font-weight:bold; padding:2px 6px;">'
+                f"{escape(self.info_tip_text)}</span>"
+            )
+        if self.info_extra_text:
+            html += f" &nbsp;&nbsp; <span style=\"color:#3F6F46;\">{escape(self.info_extra_text)}</span>"
+        self.info_label.setText(html)
 
     def init_ui(self):
         self.setWindowTitle("佛教早晚课自动视频播放器")
@@ -92,6 +108,7 @@ class ChantVideoPlayer(QWidget):
         top_layout = QHBoxLayout()
         self.info_label = QLabel()
         self.info_label.setStyleSheet("font-size: 15px; font-weight: bold;")
+        self.info_label.setTextFormat(Qt.TextFormat.RichText)
         top_layout.addWidget(self.info_label)
         top_layout.addStretch()
 
@@ -227,17 +244,19 @@ class ChantVideoPlayer(QWidget):
         day_type = "单日" if (l_day % 2 != 0) else "双日"
         tag_str = f" · {' / '.join(day_tags)}" if day_tags else ""
 
-        info_text = (
+        self.info_base_text = (
             f"公历 {now.strftime('%Y-%m-%d')} | {lunar_str} "
             f"—— 自动匹配：【{session_name}】（{day_type}{tag_str}）"
         )
 
         # 今日提示合并到顶部信息栏
+        self.info_tip_text = ""
+        self.info_extra_text = ""
         if fest_msgs:
-            info_text += " | 【" + " 、 ".join(fest_msgs) + "】"
+            self.info_tip_text = "【" + " 、 ".join(fest_msgs) + "】"
             if is_buddhist_special and is_morning:
-                info_text += "（《宝鼎赞》起腔）"
-        self.info_label.setText(info_text)
+                self.info_tip_text += "（《宝鼎赞》起腔）"
+        self.update_info_label()
 
         # 生成曲目列表并刷新 UI
         self.playlist = self.get_chant_list(l_month, l_day, is_morning, is_buddhist_special)
@@ -278,8 +297,9 @@ class ChantVideoPlayer(QWidget):
             self.play_track(self.current_index + 1)
         else:
             self.player.stop()
-            if "✅" not in self.info_label.text():
-                self.info_label.setText(self.info_label.text() + "   ✅ 今日功课已圆满")
+            if not self.info_extra_text:
+                self.info_extra_text = "✅ 今日功课已圆满"
+                self.update_info_label()
 
     def play_selected_item(self, item):
         row = self.list_widget.row(item)
