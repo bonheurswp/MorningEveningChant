@@ -102,13 +102,7 @@ class ChantVideoPlayer(QWidget):
         top_layout.addWidget(self.mode_combo)
         main_layout.addLayout(top_layout)
 
-        # 2. 节日/殊胜日/节气专属高亮横幅
-        self.festival_banner = QLabel()
-        self.festival_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.festival_banner.setVisible(False)
-        main_layout.addWidget(self.festival_banner)
-
-        # 3. 中部核心区：左侧视频画面 + 右侧播放列表
+        # 2. 中部核心区：左侧视频画面 + 右侧播放列表
         splitter = QSplitter(Qt.Orientation.Horizontal)
         
         self.video_widget = VideoWidget()
@@ -233,23 +227,17 @@ class ChantVideoPlayer(QWidget):
         day_type = "单日" if (l_day % 2 != 0) else "双日"
         tag_str = f" · {' / '.join(day_tags)}" if day_tags else ""
 
-        self.info_label.setText(
-            f"公历 {now.strftime('%Y-%m-%d')} | {lunar_str} —— 自动匹配：【{session_name}】（{day_type}{tag_str}）"
+        info_text = (
+            f"公历 {now.strftime('%Y-%m-%d')} | {lunar_str} "
+            f"—— 自动匹配：【{session_name}】（{day_type}{tag_str}）"
         )
 
-        # 更新节日与节气横幅显示
+        # 今日提示合并到顶部信息栏
         if fest_msgs:
-            banner_text = "🪷 今日提示：【" + " 、 ".join(fest_msgs) + "】"
+            info_text += " | 【" + " 、 ".join(fest_msgs) + "】"
             if is_buddhist_special and is_morning:
-                banner_text += "（早课已自动切换为《宝鼎赞》起腔）"
-            self.festival_banner.setText(banner_text)
-            self.festival_banner.setStyleSheet(
-                "background-color: #FFF3CD; color: #856404; border: 1px solid #FFEEBA; "
-                "border-radius: 5px; padding: 8px; font-size: 15px; font-weight: bold;"
-            )
-            self.festival_banner.setVisible(True)
-        else:
-            self.festival_banner.setVisible(False)
+                info_text += "（《宝鼎赞》起腔）"
+        self.info_label.setText(info_text)
 
         # 生成曲目列表并刷新 UI
         self.playlist = self.get_chant_list(l_month, l_day, is_morning, is_buddhist_special)
