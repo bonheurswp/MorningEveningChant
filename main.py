@@ -66,12 +66,21 @@ class VideoWidget(QVideoWidget):
     """自定义视频组件：支持双击切换全屏"""
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.setFullScreen(not self.isFullScreen())
+            window = self.window()
+            if hasattr(window, "toggle_fullscreen"):
+                window.toggle_fullscreen()
             event.accept()
 
     def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
-            self.setFullScreen(False)
+        if event.key() == Qt.Key.Key_Escape:
+            window = self.window()
+            if hasattr(window, "exit_fullscreen"):
+                window.exit_fullscreen()
+            event.accept()
+        elif event.key() == Qt.Key.Key_F11:
+            window = self.window()
+            if hasattr(window, "toggle_fullscreen"):
+                window.toggle_fullscreen()
             event.accept()
 
 
@@ -83,6 +92,7 @@ class ChantVideoPlayer(QWidget):
         self.info_base_text = ""
         self.info_tip_text = ""
         self.info_extra_text = ""
+        self.playlist_was_visible = True
         self.init_ui()
         self.init_player()
         self.auto_load_schedule()
@@ -117,10 +127,13 @@ class ChantVideoPlayer(QWidget):
         self.mode_combo.addItems(["自动识别", "强制早课", "强制晚课"])
         self.mode_combo.currentIndexChanged.connect(self.auto_load_schedule)
         top_layout.addWidget(self.mode_combo)
-        main_layout.addLayout(top_layout)
+        self.top_container = QWidget()
+        self.top_container.setLayout(top_layout)
+        main_layout.addWidget(self.top_container)
 
         # 2. 中部核心区：左侧视频画面 + 右侧播放列表
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.central_splitter = splitter
         
         self.video_widget = VideoWidget()
         self.video_widget.setStyleSheet("background-color: black;")
@@ -139,19 +152,27 @@ class ChantVideoPlayer(QWidget):
         btn_layout = QHBoxLayout()
         self.btn_play = QPushButton("开始播放")
         self.btn_pause = QPushButton("暂停 / 继续")
+        self.btn_previous = QPushButton("上一段")
         self.btn_next = QPushButton("下一段")
         self.btn_fullscreen = QPushButton("全屏观看 (双击画面亦可)")
+        self.btn_toggle_list = QPushButton("隐藏播放列表")
         
         self.btn_play.clicked.connect(self.start_playlist)
         self.btn_pause.clicked.connect(self.toggle_pause)
+        self.btn_previous.clicked.connect(self.play_previous)
         self.btn_next.clicked.connect(self.play_next)
-        self.btn_fullscreen.clicked.connect(lambda: self.video_widget.setFullScreen(True))
+        self.btn_fullscreen.clicked.connect(self.toggle_fullscreen)
+        self.btn_toggle_list.clicked.connect(self.toggle_playlist_list)
 
         btn_layout.addWidget(self.btn_play)
         btn_layout.addWidget(self.btn_pause)
+        btn_layout.addWidget(self.btn_previous)
         btn_layout.addWidget(self.btn_next)
         btn_layout.addWidget(self.btn_fullscreen)
-        main_layout.addLayout(btn_layout)
+        btn_layout.addWidget(self.btn_toggle_list)
+        self.bottom_container = QWidget()
+        self.bottom_container.setLayout(btn_layout)
+        main_layout.addWidget(self.bottom_container)
 
         self.setLayout(main_layout)
 
@@ -265,6 +286,8 @@ class ChantVideoPlayer(QWidget):
             self.list_widget.addItem(f"{idx}. {name}")
         
         self.current_index = 0
+        self.btn_previous.setEnabled(False)
+        self.btn_next.setEnabled(bool(self.playlist) and len(self.playlist) > 1)
         if self.playlist:
             self.list_widget.setCurrentRow(0)
 
@@ -272,6 +295,8 @@ class ChantVideoPlayer(QWidget):
         if 0 <= index < len(self.playlist):
             self.current_index = index
             self.list_widget.setCurrentRow(index)
+            self.btn_previous.setEnabled(index > 0)
+            self.btn_next.setEnabled(index + 1 < len(self.playlist))
             track_name = self.playlist[index]
             file_name = TRACKS.get(track_name, "")
             file_path = os.path.join(VIDEO_DIR, file_name)
@@ -292,11 +317,58 @@ class ChantVideoPlayer(QWidget):
         else:
             self.player.play()
 
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.exit_fullscreen()
+        else:
+            self.playlist_was_visible = self.list_widget.isVisible()
+            self.top_container.hide()
+            self.bottom_container.hide()
+            self.list_widget.hide()
+            self.central_splitter.setSizes([1020, 0])
+            self.showFullScreen()
+            self.btn_fullscreen.setText("退出全屏")
+
+    def exit_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+        self.top_container.show()
+        self.bottom_container.show()
+        self.list_widget.setVisible(self.playlist_was_visible)
+        self.central_splitter.setSizes([740, 280])
+        self.btn_fullscreen.setText("全屏观看 (双击画面亦可)")
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.exit_fullscreen()
+            event.accept()
+        elif event.key() == Qt.Key.Key_F11:
+            self.toggle_fullscreen()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
+
+    def play_previous(self):
+        if self.current_index > 0:
+            self.play_track(self.current_index - 1)
+
+    def toggle_playlist_list(self):
+        list_is_visible = self.list_widget.isVisible()
+        if list_is_visible:
+            self.list_widget.setVisible(False)
+            self.btn_toggle_list.setText("显示播放列表")
+            self.central_splitter.setSizes([1020, 0])
+        else:
+            self.list_widget.setVisible(True)
+            self.btn_toggle_list.setText("隐藏播放列表")
+            self.central_splitter.setSizes([740, 280])
+
     def play_next(self):
         if self.current_index + 1 < len(self.playlist):
             self.play_track(self.current_index + 1)
         else:
             self.player.stop()
+            self.btn_next.setEnabled(False)
             if not self.info_extra_text:
                 self.info_extra_text = "✅ 今日功课已圆满"
                 self.update_info_label()
