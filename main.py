@@ -141,11 +141,11 @@ class ChantVideoPlayer(QWidget):
 
         self.list_widget = QListWidget()
         self.list_widget.setStyleSheet("font-size: 14px;")
-        self.list_widget.setMaximumWidth(280)
+        self.list_widget.setMaximumWidth(200)
         self.list_widget.itemDoubleClicked.connect(self.play_selected_item)
         splitter.addWidget(self.list_widget)
 
-        splitter.setSizes([740, 280])
+        splitter.setSizes([820, 200])
         main_layout.addWidget(splitter, stretch=1)
 
         # 4. 底部控制按钮栏
@@ -335,7 +335,7 @@ class ChantVideoPlayer(QWidget):
         self.top_container.show()
         self.bottom_container.show()
         self.list_widget.setVisible(self.playlist_was_visible)
-        self.central_splitter.setSizes([740, 280])
+        self.central_splitter.setSizes([820, 200])
         self.btn_fullscreen.setText("全屏观看 (双击画面亦可)")
 
     def keyPressEvent(self, event):
@@ -361,7 +361,7 @@ class ChantVideoPlayer(QWidget):
         else:
             self.list_widget.setVisible(True)
             self.btn_toggle_list.setText("隐藏播放列表")
-            self.central_splitter.setSizes([740, 280])
+            self.central_splitter.setSizes([820, 200])
 
     def play_next(self):
         if self.current_index + 1 < len(self.playlist):
@@ -385,5 +385,5 @@ class ChantVideoPlayer(QWidget):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = ChantVideoPlayer()
-    window.show()
+    window.showMaximized()
     sys.exit(app.exec())
