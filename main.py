@@ -202,7 +202,7 @@ class ChantVideoPlayer(QWidget):
         is_odd_day = (lunar_day % 2 != 0)
 
         if is_morning:
-            first_chant = "宝鼎赞" if is_shuo_wang else "炉香赞"
+            first_chant = "宝鼎赞" if use_baoding else "炉香赞"
             return [first_chant, "楞严咒", "大悲咒", "十小咒", "心经", "三皈依", "韦驮赞"]
         else:
             if is_odd_day:
