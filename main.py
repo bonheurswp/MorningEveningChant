@@ -156,6 +156,7 @@ class ChantVideoPlayer(QWidget):
         self.btn_next = QPushButton("下一段")
         self.btn_fullscreen = QPushButton("全屏观看 (双击画面亦可)")
         self.btn_toggle_list = QPushButton("隐藏播放列表")
+        self.btn_exit = QPushButton("退出")
         
         self.btn_play.clicked.connect(self.start_playlist)
         self.btn_pause.clicked.connect(self.toggle_pause)
@@ -163,6 +164,7 @@ class ChantVideoPlayer(QWidget):
         self.btn_next.clicked.connect(self.play_next)
         self.btn_fullscreen.clicked.connect(self.toggle_fullscreen)
         self.btn_toggle_list.clicked.connect(self.toggle_playlist_list)
+        self.btn_exit.clicked.connect(QApplication.instance().quit)
 
         btn_layout.addWidget(self.btn_play)
         btn_layout.addWidget(self.btn_pause)
@@ -170,6 +172,7 @@ class ChantVideoPlayer(QWidget):
         btn_layout.addWidget(self.btn_next)
         btn_layout.addWidget(self.btn_fullscreen)
         btn_layout.addWidget(self.btn_toggle_list)
+        btn_layout.addWidget(self.btn_exit)
         self.bottom_container = QWidget()
         self.bottom_container.setLayout(btn_layout)
         main_layout.addWidget(self.bottom_container)
