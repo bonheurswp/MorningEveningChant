@@ -3,6 +3,9 @@
 venv/
 env/
 
+# videos
+videos/
+
 # Python 缓存与编译文件
 __pycache__/
 *.py[cod]
