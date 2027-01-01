@@ -1,15 +1,27 @@
-import sys
 import os
-from datetime import datetime
+# 屏蔽底层 FFmpeg 无关警告
+os.environ["QT_LOGGING_RULES"] = "*.debug=false;qt.multimedia.*=false"
+os.environ["AV_LOG_FORCE_NOCOLOR"] = "1"
+os.environ["FFREPORT"] = "level=16"
+
+import sys
+from datetime import datetime, timedelta
 from lunar_python import Solar
 from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, 
                              QLabel, QPushButton, QListWidget, QComboBox, QSplitter)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
-from PyQt6.QtCore import QUrl, Qt, QEvent
+from PyQt6.QtCore import QUrl, Qt
+
+# 兼容开发运行与 PyInstaller 打包后的路径
+if getattr(sys, 'frozen', False):
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+VIDEO_DIR = os.path.join(BASE_DIR, "videos")
 
 # 视频文件路径映射配置
-VIDEO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "videos")
 TRACKS = {
     "炉香赞": "xiangzan.mp4",
     "宝鼎赞": "baodingzan.mp4",
@@ -24,6 +36,31 @@ TRACKS = {
     "韦驮赞": "qielanzan.mp4",
 }
 
+# 全年主要佛菩萨圣诞日及重要农历节日表 {(农历月, 农历日): ("节日名称", "是否佛教殊胜日")}
+FESTIVALS = {
+    (1, 1): ("弥勒菩萨圣诞 · 春节", True),
+    (1, 15): ("元宵节", False),
+    (2, 8): ("释迦牟尼佛出家日", True),
+    (2, 15): ("释迦牟尼佛涅槃日", True),
+    (2, 19): ("观世音菩萨圣诞", True),
+    (2, 21): ("普贤菩萨圣诞", True),
+    (3, 16): ("准提菩萨圣诞", True),
+    (4, 4): ("文殊菩萨圣诞", True),
+    (4, 8): ("释迦牟尼佛圣诞（浴佛节）", True),
+    (5, 5): ("端午节", False),
+    (5, 13): ("伽蓝菩萨圣诞", True),
+    (6, 3): ("韦驮菩萨圣诞", True),
+    (6, 19): ("观世音菩萨成道日", True),
+    (7, 15): ("佛欢喜日 · 盂兰盆节", True),
+    (7, 30): ("地藏王菩萨圣诞", True),
+    (8, 15): ("中秋节", True),
+    (9, 9): ("重阳节", False),
+    (9, 19): ("观世音菩萨出家日", True),
+    (12, 8): ("释迦牟尼佛成道日（腊八节）", True),
+    (12, 23): ("小年", True),
+}
+
+
 class VideoWidget(QVideoWidget):
     """自定义视频组件：支持双击切换全屏"""
     def mouseDoubleClickEvent(self, event):
@@ -36,6 +73,7 @@ class VideoWidget(QVideoWidget):
             self.setFullScreen(False)
             event.accept()
 
+
 class ChantVideoPlayer(QWidget):
     def __init__(self):
         super().__init__()
@@ -47,7 +85,7 @@ class ChantVideoPlayer(QWidget):
 
     def init_ui(self):
         self.setWindowTitle("佛教早晚课自动视频播放器")
-        self.resize(1000, 620)
+        self.resize(1020, 660)
         main_layout = QVBoxLayout()
 
         # 1. 顶部日期与模式栏
@@ -64,7 +102,13 @@ class ChantVideoPlayer(QWidget):
         top_layout.addWidget(self.mode_combo)
         main_layout.addLayout(top_layout)
 
-        # 2. 中部核心区：左侧视频画面 + 右侧播放列表
+        # 2. 节日/殊胜日/节气专属高亮横幅
+        self.festival_banner = QLabel()
+        self.festival_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.festival_banner.setVisible(False)
+        main_layout.addWidget(self.festival_banner)
+
+        # 3. 中部核心区：左侧视频画面 + 右侧播放列表
         splitter = QSplitter(Qt.Orientation.Horizontal)
         
         self.video_widget = VideoWidget()
@@ -77,10 +121,10 @@ class ChantVideoPlayer(QWidget):
         self.list_widget.itemDoubleClicked.connect(self.play_selected_item)
         splitter.addWidget(self.list_widget)
 
-        splitter.setSizes([720, 280])  # 默认左右比例
+        splitter.setSizes([740, 280])
         main_layout.addWidget(splitter, stretch=1)
 
-        # 3. 底部控制按钮栏
+        # 4. 底部控制按钮栏
         btn_layout = QHBoxLayout()
         self.btn_play = QPushButton("开始播放")
         self.btn_pause = QPushButton("暂停 / 继续")
@@ -104,12 +148,57 @@ class ChantVideoPlayer(QWidget):
         self.player = QMediaPlayer()
         self.audio_output = QAudioOutput()
         self.player.setAudioOutput(self.audio_output)
-        self.player.setVideoOutput(self.video_widget)  # 绑定视频输出组件
+        self.player.setVideoOutput(self.video_widget)
         self.audio_output.setVolume(0.8)
         self.player.mediaStatusChanged.connect(self.on_media_status_changed)
 
-    def get_chant_list(self, lunar_month, lunar_day, is_morning):
-        is_shuo_wang = (lunar_day == 1 or lunar_day == 15)
+    def check_festivals_and_solar_terms(self, now, lunar):
+        """检测当天是否为佛菩萨圣诞、传统节日、除夕、朔望日及二十四节气"""
+        raw_month = lunar.getMonth()
+        l_month = abs(raw_month)
+        l_day = lunar.getDay()
+        is_leap = (raw_month < 0)
+
+        messages = []
+        tags = []
+        is_buddhist_special = False
+
+        # 1. 佛菩萨圣诞与传统节日
+        if not is_leap and (l_month, l_day) in FESTIVALS:
+            name, is_buddhist = FESTIVALS[(l_month, l_day)]
+            messages.append(name)
+            if is_buddhist:
+                is_buddhist_special = True
+
+        # 2. 动态判断除夕（明天如果是农历正月初一，则今天就是除夕，兼容腊月廿九与腊月三十）
+        tomorrow = now + timedelta(days=1)
+        tmr_lunar = Solar.fromYmd(tomorrow.year, tomorrow.month, tomorrow.day).getLunar()
+        if tmr_lunar.getMonth() == 1 and tmr_lunar.getDay() == 1:
+            messages.append("除夕（岁除）")
+            tags.append("除夕")
+
+        # 3. 获取二十四节气
+        jie_qi = lunar.getJieQi()
+        if jie_qi:
+            tags.append(f"节气·{jie_qi}")
+            if jie_qi in ("清明", "冬至"):
+                messages.append(f"节气：{jie_qi}（传统祭祖追思日）")
+            else:
+                messages.append(f"二十四节气：{jie_qi}")
+
+        # 4. 判断朔望日（初一、十五）
+        if l_day == 1:
+            tags.append("朔日（初一）")
+            is_buddhist_special = True
+        elif l_day == 15:
+            tags.append("望日（十五）")
+            is_buddhist_special = True
+
+        return messages, tags, is_buddhist_special
+
+    def get_chant_list(self, lunar_month, lunar_day, is_morning, is_buddhist_special):
+        """核心规则引擎：初一、十五或佛菩萨圣诞早课起《宝鼎赞》，平日起《香赞》"""
+        use_baoding = (lunar_day in (1, 15)) or is_buddhist_special
         is_odd_day = (lunar_day % 2 != 0)
 
         if is_morning:
@@ -130,6 +219,10 @@ class ChantVideoPlayer(QWidget):
         l_day = lunar.getDay()
         lunar_str = f"农历 {lunar.getMonthInChinese()}月{lunar.getDayInChinese()}"
 
+        # 获取节日与节气信息
+        fest_msgs, day_tags, is_buddhist_special = self.check_festivals_and_solar_terms(now, lunar)
+
+        # 判断早晚课
         mode = self.mode_combo.currentText()
         if mode == "自动识别":
             is_morning = (now.hour < 12)
@@ -138,12 +231,28 @@ class ChantVideoPlayer(QWidget):
 
         session_name = "早课" if is_morning else "晚课"
         day_type = "单日" if (l_day % 2 != 0) else "双日"
-        if l_day in (1, 15):
-            day_type += " · 朔望日"
+        tag_str = f" · {' / '.join(day_tags)}" if day_tags else ""
 
-        self.info_label.setText(f"公历 {now.strftime('%Y-%m-%d')} | {lunar_str} —— 今日自动匹配：【{session_name}】（{day_type}）")
+        self.info_label.setText(
+            f"公历 {now.strftime('%Y-%m-%d')} | {lunar_str} —— 自动匹配：【{session_name}】（{day_type}{tag_str}）"
+        )
 
-        self.playlist = self.get_chant_list(l_month, l_day, is_morning)
+        # 更新节日与节气横幅显示
+        if fest_msgs:
+            banner_text = "🪷 今日提示：【" + " 、 ".join(fest_msgs) + "】"
+            if is_buddhist_special and is_morning:
+                banner_text += "（早课已自动切换为《宝鼎赞》起腔）"
+            self.festival_banner.setText(banner_text)
+            self.festival_banner.setStyleSheet(
+                "background-color: #FFF3CD; color: #856404; border: 1px solid #FFEEBA; "
+                "border-radius: 5px; padding: 8px; font-size: 15px; font-weight: bold;"
+            )
+            self.festival_banner.setVisible(True)
+        else:
+            self.festival_banner.setVisible(False)
+
+        # 生成曲目列表并刷新 UI
+        self.playlist = self.get_chant_list(l_month, l_day, is_morning, is_buddhist_special)
         self.list_widget.clear()
         for idx, name in enumerate(self.playlist, 1):
             self.list_widget.addItem(f"{idx}. {name}")
@@ -181,7 +290,8 @@ class ChantVideoPlayer(QWidget):
             self.play_track(self.current_index + 1)
         else:
             self.player.stop()
-            self.info_label.setText(self.info_label.text() + "   ✅ 今日功课已圆满")
+            if "✅" not in self.info_label.text():
+                self.info_label.setText(self.info_label.text() + "   ✅ 今日功课已圆满")
 
     def play_selected_item(self, item):
         row = self.list_widget.row(item)
@@ -190,6 +300,7 @@ class ChantVideoPlayer(QWidget):
     def on_media_status_changed(self, status):
         if status == QMediaPlayer.MediaStatus.EndOfMedia:
             self.play_next()
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
