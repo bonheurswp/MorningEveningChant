@@ -1,0 +1,13 @@
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# Python 缓存与编译文件
+__pycache__/
+*.py[cod]
+
+# 打包生成的文件（如 PyInstaller）
+build/
+dist/
+*.spec
